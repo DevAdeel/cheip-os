@@ -1,0 +1,44 @@
+#!/bin/busybox sh
+# shellcheck shell=sh disable=SC2012
+# XCover Pro bring-up system. Runs from RAM only, never mounts a partition.
+/bin/busybox --install -s /bin
+export PATH=/bin
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devtmpfs devtmpfs /dev
+mount -t configfs configfs /sys/kernel/config
+say() { echo "XCPTEST: $*" > /dev/kmsg; }
+say "init running, $(uname -r)"
+
+# USB serial port
+G=/sys/kernel/config/usb_gadget/g1
+mkdir -p $G/strings/0x409 $G/configs/c.1 $G/functions/acm.usb0
+echo 0x1d6b > $G/idVendor
+echo 0x0104 > $G/idProduct
+echo xcoverpro-test > $G/strings/0x409/serialnumber
+echo "XCover Pro bring-up" > $G/strings/0x409/product
+ln -s $G/functions/acm.usb0 $G/configs/c.1/
+n=0
+while [ $n -lt 20 ] && [ -z "$(ls /sys/class/udc 2>/dev/null)" ]; do n=$((n + 1)); sleep 1; done
+udc=$(ls /sys/class/udc 2>/dev/null | head -n 1)
+if [ -n "$udc" ] && echo "$udc" > $G/UDC; then
+	say "USB serial ready on $udc"
+	while :; do
+		setsid sh -i < /dev/ttyGS0 > /dev/ttyGS0 2>&1
+		sleep 1
+	done &
+else
+	say "USB not available"
+fi
+
+say "uniLoader and Linux work on this phone. Nothing was written to storage."
+
+# Restart after 10 minutes, into download mode. "touch /tmp/stay" cancels it.
+t=0
+while [ $t -lt 600 ] || [ -e /tmp/stay ]; do
+	say "running for ${t}s, $(awk '/MemFree/ {print int($2 / 1024)}' /proc/meminfo) MiB free"
+	sleep 30
+	t=$((t + 30))
+done
+say "time is up, restarting into download mode"
+reboot -f

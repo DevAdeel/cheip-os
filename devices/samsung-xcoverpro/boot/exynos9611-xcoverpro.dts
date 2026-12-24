@@ -1,0 +1,162 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * Samsung Galaxy XCover Pro (SM-G715FN), first bring-up.
+ *
+ * Deliberately small: the framebuffer the boot loader leaves on, and USB as a
+ * serial console. No storage, charger, panel, GPU or CPU voltage control.
+ * Values marked "stock" were read from the G715FNXXSDFXA1 boot and dtbo images.
+ */
+
+/dts-v1/;
+
+#include "exynos9611.dtsi"
+
+/ {
+	model = "Samsung Galaxy XCover Pro";
+	compatible = "samsung,xcoverpro", "samsung,exynos9610";
+	chassis-type = "handset";
+
+	chosen {
+		#address-cells = <2>;
+		#size-cells = <1>;
+		ranges;
+
+		/*
+		 * The *_ignore_unused options keep the display pipeline of the
+		 * boot loader running: no driver here claims its clocks.
+		 */
+		bootargs = "console=tty0 loglevel=7 consoleblank=0 clk_ignore_unused pd_ignore_unused regulator_ignore_unused";
+
+		/* Stock: fb_handover at 0xca000000, nt36672a 1080x2340. */
+		framebuffer@ca000000 {
+			compatible = "simple-framebuffer";
+			reg = <0x0 0xca000000 0x9a3f80>;
+			width = <1080>;
+			height = <2340>;
+			stride = <4320>;
+			format = "a8r8g8b8";
+		};
+	};
+
+	/*
+	 * Only the first 768 MiB. S-Boot removes secure-world areas from the
+	 * memory map it passes to a stock kernel, but uniLoader boots this
+	 * static tree. On the Galaxy A51 the first gap starts at 0xbab00000;
+	 * the real map of this phone is not known yet, so stay well below it.
+	 */
+	memory@80000000 {
+		device_type = "memory";
+		reg = <0x0 0x80000000 0x30000000>;
+	};
+
+	reserved-memory {
+		#address-cells = <2>;
+		#size-cells = <1>;
+		ranges;
+
+		/* Stock: exynos,sec_debug_magic */
+		sec-debug-magic@80000000 {
+			reg = <0x0 0x80000000 0x1000>;
+			no-map;
+		};
+
+		/*
+		 * Samsung uH hypervisor image. Found on the A51 (same SoC and
+		 * boot chain): Linux using this memory resets the phone.
+		 */
+		el2-code@87000000 {
+			reg = <0x0 0x87000000 0x200000>;
+			no-map;
+		};
+	};
+
+	/* Placeholders: the real USB PHY rails are LDO12-14 of the PMIC. */
+	usb_vbus: regulator-usb-vbus {
+		compatible = "regulator-fixed";
+		regulator-name = "usb-vbus";
+		regulator-min-microvolt = <5000000>;
+		regulator-max-microvolt = <5000000>;
+		regulator-always-on;
+	};
+
+	usb_vdd33: regulator-usb-vdd33 {
+		compatible = "regulator-fixed";
+		regulator-name = "usb-vdd33";
+		regulator-min-microvolt = <3300000>;
+		regulator-max-microvolt = <3300000>;
+		regulator-always-on;
+	};
+
+	usb_vdd10: regulator-usb-vdd10 {
+		compatible = "regulator-fixed";
+		regulator-name = "usb-vdd10";
+		regulator-min-microvolt = <1000000>;
+		regulator-max-microvolt = <1000000>;
+		regulator-always-on;
+	};
+
+	usb_phy: phy@131d0000 {
+		compatible = "samsung,exynos9610-usbdrd-phy";
+		reg = <0x0 0x131d0000 0x200>;
+		clocks = <&cmu_usb CLK_USB_QCH_USB30>,
+			 <&cmu_usb CLK_USB_QCH_USBPHY_20CTRL>,
+			 <&cmu_usb CLK_USB_QCH_USBPHY_30CTRL_0>,
+			 <&cmu_usb CLK_USB_QCH_USBPHY_30CTRL_1>,
+			 <&oscclk>;
+		clock-names = "hsdrd", "usb20", "usb30_0", "usb30_1", "ref";
+		samsung,pmu-syscon = <&pmu_system_controller>;
+		vbus-supply = <&usb_vbus>;
+		vbus-boost-supply = <&usb_vbus>;
+		#phy-cells = <1>;
+	};
+
+	usb: usb@13200000 {
+		compatible = "samsung,exynos9610-dwusb3";
+		reg = <0x0 0x13200000 0x10000>;
+		clocks = <&cmu_usb CLK_USB_QCH_USB30>;
+		clock-names = "hsdrd";
+		vdd33-supply = <&usb_vdd33>;
+		vdd10-supply = <&usb_vdd10>;
+		#address-cells = <2>;
+		#size-cells = <1>;
+		ranges;
+
+		dwc3 {
+			compatible = "snps,dwc3";
+			reg = <0x0 0x13200000 0x10000>;
+			interrupts = <GIC_SPI 186 IRQ_TYPE_LEVEL_HIGH>;
+			phys = <&usb_phy 0>;
+			phy-names = "usb2-phy";
+			dr_mode = "peripheral";
+			maximum-speed = "high-speed";
+			snps,dis-u2-freeclk-exists-quirk;
+			snps,dis_enblslpm_quirk;
+			snps,dis_rxdet_inp3_quirk;
+		};
+	};
+};
+
+/*
+ * Of the PMIC keep only LDO12, LDO13 and LDO14. The stock tree of this phone
+ * gives the same three rails to the USB PHY ("vdd_ldo12".."vdd_ldo14").
+ */
+/delete-node/ &vqmmc_reg;
+/delete-node/ &vmmc_reg;
+/delete-node/ &acpm_dvfs;
+
+&acpm_ipc {
+	/delete-property/ samsung,pmic-readout-probe;
+};
+
+/* On by default in the SoC file, not needed for this test. */
+&i2c_0 {
+	status = "disabled";
+};
+
+&gpu {
+	status = "disabled";
+};
+
+&pd_g3d {
+	status = "disabled";
+};
