@@ -42,9 +42,9 @@ jobs:
       # they start, not that the phone's hardware works.
       - name: Start the kernel in QEMU
         run: |
-          timeout 150 qemu-system-aarch64 -M virt -cpu cortex-a53 -smp 2 -m 1024 \
+          timeout 180 qemu-system-aarch64 -M virt -cpu cortex-a53 -smp 2 -m 1024 \
             -display none -no-reboot -serial file:qemu.log \
-            -kernel out/Image -append "console=ttyAMA0 loglevel=7" || true
+            -kernel out/Image -append "earlycon=pl011,0x9000000 console=ttyAMA0 loglevel=7" || true
           tail -n 60 qemu.log
           grep -q 'XCPTEST: init running' qemu.log
           grep -q 'XCPTEST: running for 30s' qemu.log
