@@ -1,0 +1,56 @@
+name: XCover Pro bootloader
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "devices/samsung-xcoverpro/boot/**"
+      - ".github/workflows/xcoverpro-bootloader.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: xcoverpro-bootloader-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q gcc-aarch64-linux-gnu bison flex libssl-dev \
+            libelf-dev bc file device-tree-compiler qemu-system-arm shellcheck
+
+      - name: Check scripts
+        run: |
+          shellcheck devices/samsung-xcoverpro/boot/build.sh
+          shellcheck -s sh devices/samsung-xcoverpro/boot/init
+
+      - name: Build
+        run: bash devices/samsung-xcoverpro/boot/build.sh "$RUNNER_TEMP/work" out
+
+      - name: Show the device tree
+        run: dtc -q -I dtb -O dts out/exynos9611-xcoverpro.dtb | grep -nE 'model|memory|framebuffer|reg = |status' | head -n 120
+
+      # Runs the kernel and the test system in an emulator. This checks that
+      # they start, not that the phone's hardware works.
+      - name: Start the kernel in QEMU
+        run: |
+          timeout 150 qemu-system-aarch64 -M virt -cpu cortex-a53 -smp 2 -m 1024 \
+            -display none -no-reboot -serial file:qemu.log \
+            -kernel out/Image -append "console=ttyAMA0 loglevel=7" || true
+          tail -n 60 qemu.log
+          grep -q 'XCPTEST: init running' qemu.log
+          grep -q 'XCPTEST: running for 30s' qemu.log
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xcoverpro-bootloader
+          path: out/
+          if-no-files-found: error
