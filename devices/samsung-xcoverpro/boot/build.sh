@@ -15,7 +15,7 @@ UNILOADER_URL=https://github.com/ivoszbg/uniLoader
 UNILOADER_REV=ebfce2a040b120ff16d232f30978816c8c9c1317
 A51_URL=https://github.com/YvesKindelD3v/galaxy-a51-mainline
 A51_REV=30ebc4d347e49bce5e6fcf223554967afc526eea
-BUSYBOX=busybox:1.37.0-musl
+BUSYBOX=busybox:1.37.0-musl@sha256:ab3c17bffe320906cb217e1ef8d840a2c188a4a133b53216f6f10acb6360981d
 
 export CROSS_COMPILE=aarch64-linux-gnu-
 export KBUILD_BUILD_USER=cheip KBUILD_BUILD_HOST=ci
@@ -43,7 +43,7 @@ mkdir xcp
 cid=$(docker create --platform linux/arm64 "$BUSYBOX")
 docker cp -L "$cid:/bin/busybox" xcp/busybox
 docker rm "$cid" > /dev/null
-file xcp/busybox | tee /dev/stderr | grep -q 'aarch64.*statically linked'
+file xcp/busybox | tee /dev/stderr | grep -q 'aarch64.*static'
 cp "$here/init" xcp/init
 cat > xcp/list <<'EOF'
 dir /bin 0755 0 0
